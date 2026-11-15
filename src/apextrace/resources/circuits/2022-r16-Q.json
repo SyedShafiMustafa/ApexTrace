@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "year": 2022,
+  "round_number": 16,
+  "session_code": "Q",
+  "session_name": "Qualifying",
+  "event_name": "Italian Grand Prix",
+  "country": "Italy",
+  "location": "Monza",
+  "circuit_key": 39,
+  "circuit_name": "Monza",
+  "rotation": 95.0,
+  "corner_count": 11,
+  "reference_lap": {
+    "driver_number": "16",
+    "lap_number": 12,
+    "lap_time_seconds": 80.161
+  },
+  "fastf1_version": "3.9.0",
+  "source": "FastF1 MultiViewer circuit markers",
+  "generated_at": "2026-11-09T13:21:42Z",
+  "corners": [
+    {
+      "number": 1,
+      "letter": "",
+      "x": -569.5805,
+      "y": 8153.7246,
+      "angle": 153.7873,
+      "marker_distance_m": 885.483
+    },
+    {
+      "number": 2,
+      "letter": "",
+      "x": -146.7546,
+      "y": 8474.9814,
+      "angle": -13.8358,
+      "marker_distance_m": 942.46
+    },
+    {
+      "number": 3,
+      "letter": "",
+      "x": 611.6002,
+      "y": 13310.6201,
+      "angle": 133.0285,
+      "marker_distance_m": 1464.612
+    },
+    {
+      "number": 4,
+      "letter": "",
+      "x": 6808.6553,
+      "y": 14630.7539,
+      "angle": -54.0423,
+      "marker_distance_m": 2102.968
+    },
+    {
+      "number": 5,
+      "letter": "",
+      "x": 7130.8721,
+      "y": 15023.123,
+      "angle": 121.7529,
+      "marker_distance_m": 2155.898
+    },
+    {
+      "number": 6,
+      "letter": "",
+      "x": 10554.8564,
+      "y": 15713.8047,
+      "angle": 54.6417,
+      "marker_distance_m": 2520.057
+    },
+    {
+      "number": 7,
+      "letter": "",
+      "x": 10972.6426,
+      "y": 12648.3574,
+      "angle": -29.0533,
+      "marker_distance_m": 2843.68
+    },
+    {
+      "number": 8,
+      "letter": "",
+      "x": 2562.9202,
+      "y": 6171.0234,
+      "angle": 163.0729,
+      "marker_distance_m": 3907.188
+    },
+    {
+      "number": 9,
+      "letter": "",
+      "x": 2478.0415,
+      "y": 5270.562,
+      "angle": -21.0667,
+      "marker_distance_m": 4004.491
+    },
+    {
+      "number": 10,
+      "letter": "",
+      "x": 1890.1083,
+      "y": 4451.1855,
+      "angle": 152.5444,
+      "marker_distance_m": 4096.915
+    },
+    {
+      "number": 11,
+      "letter": "",
+      "x": -55.3307,
+      "y": -5800.167,
+      "angle": -95.8529,
+      "marker_distance_m": 5191.168
+    }
+  ]
+}

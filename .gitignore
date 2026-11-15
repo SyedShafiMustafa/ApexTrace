@@ -1,0 +1,73 @@
+# ---------------------------------------------------------------------------
+# Secrets and local configuration
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+!frontend/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ---------------------------------------------------------------------------
+# Python environments, caches and build artefacts
+# ---------------------------------------------------------------------------
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# ---------------------------------------------------------------------------
+# Node / frontend
+# ---------------------------------------------------------------------------
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+
+# ---------------------------------------------------------------------------
+# Local data, telemetry and backups
+#
+# The repository publishes source only. The SQLite metadata database, Parquet
+# telemetry, FastF1 caches and the verified backup directories stay local.
+# ---------------------------------------------------------------------------
+data/*
+!data/.gitkeep
+*.sqlite3
+*.sqlite3-*
+*.db
+*.parquet
+*.ff1pkl
+fastf1_cache/
+backups/
+ApexTrace_backups/
+*.bak
+
+# ---------------------------------------------------------------------------
+# Machine-specific tooling and operating-system files
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.vercel/
+.freebuff/
+.stage3_preflight.json
+*.log
+
+# ---------------------------------------------------------------------------
+# Deployment providers
+# ---------------------------------------------------------------------------
+.vercel

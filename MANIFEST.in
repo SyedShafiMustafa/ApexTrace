@@ -1,0 +1,4 @@
+include README.md
+include pyproject.toml
+include constraints.txt
+recursive-include src/apextrace/resources *.json

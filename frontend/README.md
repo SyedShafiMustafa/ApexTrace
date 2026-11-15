@@ -1,0 +1,102 @@
+# ApexTrace Dashboard
+
+React + TypeScript dashboard for the ApexTrace telemetry API. Every value on
+screen is returned by the FastAPI backend; no telemetry is generated in the
+browser.
+
+Built with Vite, Tailwind CSS, Apache ECharts and Lucide icons.
+
+## Requirements
+
+- Node.js 20 or newer (developed with Node 24)
+- npm 10 or newer
+- A running ApexTrace API (see the repository README)
+
+## Configuration
+
+Copy `.env.example` to `.env.local` and set the API base URL if it differs from
+the default:
+
+```bash
+VITE_API_BASE_URL=http://127.0.0.1:8000/api/v1
+```
+
+When `VITE_API_BASE_URL` is unset the client requests `/api/v1` on the same
+origin, which the Vite dev server proxies to `http://127.0.0.1:8000`. Override the
+proxy target only with `VITE_PROXY_TARGET`.
+
+No production API URL is hardcoded.
+
+## Installation and development
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Vite serves the dashboard at `http://localhost:5173`.
+
+## Production build
+
+```bash
+npm run build
+npm run preview
+```
+
+`npm run build` runs the TypeScript project build and then the Vite production
+bundle into `frontend/dist/`.
+
+## Quality checks
+
+```bash
+npm run typecheck
+npm run lint
+```
+
+## Routes
+
+| Route | Screen | Data source |
+| --- | --- | --- |
+| `/` | Overview | session metadata, lap table, telemetry preview |
+| `/compare` | Telemetry Comparison | distance-aligned channels, delta, gain/loss intervals |
+| `/corners` | Corner Intelligence | corner markers, metrics and warnings |
+| `/explorer` | Session Explorer | drivers and laps with filters and pagination |
+| `/drivers` | Driver Profile | session statistics derived from returned laps |
+| `/analysis` | Lap Analysis | sectors, lap trend, telemetry and cumulative delta |
+| `/highlights` | Race Highlights | explains that positions/classification are not exposed |
+| `/settings` | Settings & Data | health, readiness and data availability |
+
+## Architecture
+
+```
+src/
+├── api/          typed client, endpoint functions, resource hooks, adapters
+├── charts/       ECharts wrappers, theme and channel presentation metadata
+├── components/   shared UI primitives and API status indicators
+├── context/      session, driver and lap selection plus display settings
+├── layouts/      app shell, sidebar, top bar and navigation
+├── pages/        eight screens
+├── types/        view contracts derived from API schemas
+└── utils/        formatting and lap statistics
+```
+
+- Requests are centralised in `src/api/`. Components never call `fetch`.
+- `useApiResource` provides loading, error, abort and retry behaviour.
+- Telemetry and comparison values are copied from API responses; only top and
+  average speed are computed, as arithmetic over returned speed samples.
+- Data the API does not expose (weather, standings, race positions, circuit
+  geometry) is shown as an explicit limitation rather than approximated.
+
+## API requirements
+
+The dashboard consumes these read-only endpoints:
+
+- `/seasons`, `/events`, `/sessions`, `/sessions/{id}`
+- `/sessions/{id}/drivers`, `/sessions/{id}/laps`
+- `/sessions/{id}/laps/{lap}/telemetry`, `/telemetry/compare`
+- `/sessions/{id}/corners`, `/sessions/{id}/corners/{number}`
+- `/health`, `/health/ready`
+
+If the API is unreachable, screens show the configured base URL and a retry
+button; they never fall back to sample data.
