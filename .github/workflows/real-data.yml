@@ -1,0 +1,26 @@
+name: Real-data smoke tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real-data:
+    name: Ingest public Monza session and verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install backend
+        run: python -m pip install -e ".[dev]"
+      - name: Ingest 2022 Italian Grand Prix qualifying
+        run: apextrace-ingest --year 2022 --event "Italian Grand Prix" --session Q
+      - name: Run read-only real-data smoke tests
+        env:
+          APEXTRACE_RUN_REALDATA: "1"
+        run: python -m pytest tests/realdata -v

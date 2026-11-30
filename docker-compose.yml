@@ -10,22 +10,37 @@ services:
       - path: .env
         required: false
     environment:
-      # Absolute paths inside the container; ./data is mounted below so the
-      # SQLite database and Parquet telemetry survive a container restart.
+      # Absolute paths inside the container are a fixed contract: ./data is
+      # mounted below so the SQLite database and Parquet telemetry survive a
+      # container re-creation. Change the mount, not these paths.
       APP_ENV: production
       DATABASE_URL: sqlite:////app/data/metadata.sqlite3
       TELEMETRY_DATA_DIR: /app/data/telemetry
       FASTF1_CACHE_DIR: /app/data/fastf1_cache
-      # Explicit origins, matching the application defaults. JSON is required
-      # by pydantic-settings; wildcards are rejected at startup.
-      CORS_ALLOW_ORIGINS: '["https://apextrace-omega.vercel.app","http://localhost:5173","http://127.0.0.1:5173"]'
+      # Exact origins, overridable from .env or the shell. JSON is required by
+      # pydantic-settings; wildcards are rejected at startup.
+      CORS_ALLOW_ORIGINS: '${CORS_ALLOW_ORIGINS:-["https://apextrace-omega.vercel.app","http://localhost:5173","http://127.0.0.1:5173"]}'
     volumes:
-      # The existing data directory is the persistent volume. It contains the
-      # SQLite database, the 260 registered datasets and the 13 legacy files.
+      # The existing data directory is the persistent volume: SQLite metadata
+      # plus the Parquet telemetry tree. A named volume would hide that data.
       - ./data:/app/data
     # The image already runs as uid/gid 10001; no extra capabilities are needed.
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    # Readiness, not liveness: fails when the database, its migration revision,
+    # the telemetry mount or the packaged circuit snapshots are unusable.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    # Uvicorn handles SIGTERM and drains in-flight requests.
+    stop_grace_period: 10s
     restart: unless-stopped

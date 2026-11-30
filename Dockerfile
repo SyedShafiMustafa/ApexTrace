@@ -20,14 +20,17 @@ WORKDIR /app
 RUN groupadd --gid 10001 app \
     && useradd --uid 10001 --gid app --create-home --shell /usr/sbin/nologin app
 
-COPY pyproject.toml README.md constraints.txt ./
+COPY pyproject.toml README.md constraints.txt alembic.ini ./
 COPY src ./src
 
 # Runtime dependencies only: the dev extra (pytest, ruff, mypy, httpx) is not
 # installed. constraints.txt fixes the versions that passed the Step 4 checks;
 # `pip check` fails the build if the resolved set is inconsistent.
 RUN python -m pip install --constraint constraints.txt . \
-    && python -m pip check
+    && python -m pip check \
+    # Proves the installed wheel can resolve alembic.ini's package-relative
+    # script location; the build fails if migrations were not packaged.
+    && alembic heads > /dev/null
 
 # The data directory is normally a mounted volume. Creating it (and its
 # subdirectories) in the image keeps the configured paths valid without a mount.
@@ -38,9 +41,10 @@ USER app
 
 EXPOSE 8000
 
-# Readiness, not liveness: the probe fails when the database, telemetry volume or
-# packaged circuit snapshots are unavailable, so traffic is not routed to a
-# container that can only return errors.
+# Readiness, not liveness: the probe fails when the database, its migration
+# revision, the telemetry volume or the packaged circuit snapshots are
+# unavailable, so traffic is not routed to a container that can only return
+# errors.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3).status == 200 else 1)"
 
