@@ -6,22 +6,21 @@ documented REST API.
 
 ## Current status
 
-- **Phase 0 — foundation:** complete and verified.
-- **Phase 1 — real data ingestion:** complete and verified against a real FastF1
-  session (`2022 Italian Grand Prix Qualifying`, 20 drivers, 260 laps, 345,572
-  newly written telemetry rows, 260/260 checksums verified).
-- **Phase 2 — telemetry comparison engine:** complete and verified (lap
-  preparation, shared 5 m distance grid, multi-lap overlays, time delta and
-  gain/loss intervals).
-- **Phase 3 — corner intelligence:** complete and verified (11 Monza markers,
-  packaging of circuit snapshots).
-- **Phase 4 — REST API and container runtime:** complete and verified (12 read
-  endpoints, readiness probe, CORS allow-list, Docker image and Compose file).
-- **Phase 5 — dashboard integration:** complete and verified (React/Vite
-  dashboard reading the live API, with loading, empty, error and retry states).
-
-Metadata lives in SQLite, telemetry in Parquet, and nothing analytical runs in
-the browser.
+- **Backend:** FastAPI, SQLAlchemy/SQLite, Alembic migrations, FastF1 ingestion,
+  Parquet telemetry storage, read-only catalog/telemetry/corner APIs, and CI
+  configuration are implemented.
+- **Analytics:** distance-aligned telemetry, channel-aware resampling, lap delta,
+  gain/loss intervals, and marker-window corner metrics are implemented.
+- **Frontend:** all eight dashboard routes consume the API and were exercised in
+  a browser on 2026-11-30 against a disposable synthetic session. Comparison
+  charts preserve missing samples; race replay and standings remain explicitly
+  unavailable because the API does not expose them.
+- **Data coverage:** one bundled corner snapshot (2022 Italian GP qualifying,
+  Monza) is provided. User-ingested datasets are local and are not included in
+  the repository.
+- **Deployment:** the image, Compose file and runbook are present and statically
+  verified; no image was built and no external hosting or production operation is
+  claimed on this host.
 
 Live status: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 Decisions: [docs/DECISIONS.md](docs/DECISIONS.md).
@@ -32,8 +31,7 @@ Analysis rules and defaults: [docs/TELEMETRY_ANALYSIS.md](docs/TELEMETRY_ANALYSI
 
 - Python 3.11 or 3.12 (`requires-python = ">=3.11,<3.13"`).
   - Python 3.11 is the container target (`Dockerfile` uses `python:3.11-slim`).
-  - The local environment is Python 3.12.9, the only supported interpreter
-    available on this host. See DEC-005.
+  - Local development and CI use Python 3.12.
 - pip
 
 Python 3.10 and 3.14 are outside the supported window.
@@ -59,6 +57,32 @@ cp .env.example .env
 
 Every setting has a working default in `src/apextrace/core/config.py`; `.env` is
 optional and git-ignored.
+
+## Database schema migrations
+
+Alembic uses the SQLAlchemy metadata in `src/apextrace/models/`:
+
+```powershell
+# On a new, empty database:
+alembic upgrade head
+
+# Only for a disposable database; this drops the current schema:
+alembic downgrade -1
+```
+
+Back up the SQLite database before migration or downgrade. A new database can
+be upgraded directly. Existing databases initialized by the ingestion CLI's
+`create_all` path already have the baseline tables but no Alembic revision:
+verify their schema against the current models and back up the database, then
+run `alembic stamp head` to record the baseline without changing data. Do not
+run `alembic upgrade head` against an un-stamped database that already contains
+the application tables. Downgrades drop schema objects and are for disposable
+databases only.
+
+`/api/v1/health/ready` checks the recorded revision, so an un-stamped or
+behind-head database returns `503 degraded` with a `migrations` check until the
+stamp or upgrade is performed. `alembic check` proves models and revisions
+agree. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full procedure.
 
 ## Ingest real session data
 
@@ -89,6 +113,8 @@ data/
 ## Run the API
 
 ```bash
+# Apply the initial schema first for a fresh database.
+alembic upgrade head
 uvicorn apextrace.main:app --reload
 ```
 
@@ -97,14 +123,47 @@ uvicorn apextrace.main:app --reload
 - Swagger UI: http://127.0.0.1:8000/docs
 - OpenAPI: http://127.0.0.1:8000/openapi.json
 
-Container deployment, persistent volumes and CORS configuration:
-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+The application serves **13 read-only paths**: six catalogue routes (seasons,
+events, sessions, one session, its drivers, its laps), three telemetry routes
+(channel registry, per-lap telemetry, comparison), two corner routes (markers,
+one corner), and the two health routes. `GET /openapi.json` is authoritative if
+the surface changes.
+
+## Container deployment
+
+The image installs runtime dependencies only (no `[dev]` extra), copies
+`alembic.ini` and the packaged migrations, runs as uid/gid `10001`, and probes
+readiness. The build runs `alembic heads` so a wheel without migration scripts
+fails immediately.
+
+```bash
+docker compose build
+# Fresh database only: create the baseline schema before starting the API.
+docker compose run --rm api alembic upgrade head
+docker compose up -d
+docker compose ps
+curl http://127.0.0.1:8000/api/v1/health
+curl http://127.0.0.1:8000/api/v1/health/ready
+```
+
+`./data` is bind-mounted at `/app/data`; the SQLite database and Parquet
+telemetry therefore survive `docker compose down` and `up`. An existing
+`create_all` database must be backed up and verified, then `alembic stamp head`
+(run inside the container with `docker compose run --rm api ...`), not upgraded
+blindly. On Linux, the host `data/` directory must be writable by uid/gid `10001`
+for ingestion. Stopping the API is `docker compose stop api`; removing the
+container with `docker compose down` keeps the bind-mounted data.
+
+Container build, run and re-creation checks are **not verified on this host**:
+the Docker CLI and Compose parse `docker-compose.yml`, but no Docker engine is
+available. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the runbook, backup
+and the exact resume procedure.
 
 ## Run the dashboard
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -120,13 +179,36 @@ API origin when publishing the frontend.
 ```bash
 pytest          # offline: mocked FastF1 and synthetic frames, no network
 ruff check .    # lint
+alembic check   # models and migration revisions agree
 mypy            # static types for src/
+pip-audit       # known vulnerabilities in the installed environment
 
 cd frontend
+npm ci
+npm test        # Vitest + Testing Library
 npm run typecheck
 npm run lint
 npm run build
+npm audit --omit=dev
+npm audit
 ```
+
+## Dependency and supply-chain policy
+
+- Frontend versions come only from the committed `frontend/package-lock.json`.
+  `npm ci` is the reproducible install; regenerate the lockfile with `npm install`
+  only for an intentional dependency change, and never delete it or switch package
+  managers.
+- `npm audit --omit=dev` gates production dependencies and `npm audit` gates the
+  development toolchain; both must report zero vulnerabilities.
+- Python runtime versions are pinned in `constraints.txt` for the container image
+  build; development tools come from the `dev` extra in `pyproject.toml`.
+  `pip-audit` scans the installed environment and must report no known
+  vulnerabilities.
+- An advisory without a compatible fix is documented with the affected
+  functionality, exposure and mitigation; it is not silenced with a global ignore.
+- CI runs both audits alongside the quality gates. Hosted GitHub Actions
+  execution has not yet been verified.
 
 ## Project layout
 

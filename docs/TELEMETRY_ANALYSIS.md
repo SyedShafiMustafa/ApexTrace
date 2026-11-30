@@ -10,8 +10,10 @@ Implemented: lap preparation, distance validation and derivation, a shared
 distance grid, channel-aware resampling, multi-lap overlays, target-versus-
 reference time delta and gain/loss intervals.
 
-Not implemented, by design: corner detection, corner windows, HTTP resources,
-chart rendering, caching and any machine learning. Nothing in this layer imports
+Not implemented, by design, in this layer: corner detection, HTTP resources,
+chart rendering, caching and any machine learning. Corner windows and
+marker-based metrics live in `src/apextrace/corner/` (Phase 3, partial) and are
+described in [ARCHITECTURE.md](ARCHITECTURE.md). Nothing in this layer imports
 FastAPI or a plotting library.
 
 ## Stored representation (observed, not assumed)
@@ -125,8 +127,8 @@ that interval, and the same array is used for every lap. Defaults:
   masked region is visible instead of invented. At 340 km/h this caps bridging at
   roughly 0.5 s.
 
-A window can be supplied explicitly (`start_m`, `end_m`), which Phase 3 will use
-for corner windows. It must lie inside the shared interval and is snapped to grid
+A window can be supplied explicitly (`start_m`, `end_m`), which the Phase 3
+corner engine uses for corner windows. It must lie inside the shared interval and is snapped to grid
 multiples; otherwise alignment fails. Fewer than two grid points, or no overlap,
 raises `AlignmentError`.
 
@@ -208,7 +210,8 @@ reproduced.
 
 Intervals are derived estimates: they inherit interpolation error and say nothing
 about causation. A delta increase in a region does not attribute the loss to a
-corner; that requires Phase 3 windows.
+corner. The Phase 3 marker windows (see [ARCHITECTURE.md](ARCHITECTURE.md)) report
+per-corner metrics for one lap at a time and do not establish that link either.
 
 ## Typed results
 

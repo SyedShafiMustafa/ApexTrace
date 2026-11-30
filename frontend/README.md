@@ -50,9 +50,41 @@ bundle into `frontend/dist/`.
 ## Quality checks
 
 ```bash
-npm run typecheck
-npm run lint
+npm run typecheck   # tsc -b
+npm run lint        # eslint
+npm test            # Vitest, single run
+npm run build       # tsc -b && vite build
 ```
+
+## Testing
+
+Vitest and React Testing Library run in jsdom against mocked API responses;
+tests never contact a live backend and never download Formula 1 data.
+
+```bash
+npm test                # run once; exits non-zero on failure
+npm run test:watch      # watch mode
+npm run test:coverage   # V8 coverage into frontend/coverage/
+```
+
+The suite covers the API adapters (channel mapping and delta filtering),
+`useApiResource` loading/error/retry semantics, chart option construction (series,
+discrete stepping, imperial conversion), route deep links, and the Compare and
+Settings screens including their failure states. Coverage is reported for
+information only: no threshold is enforced, and this suite does not replace the
+backend analytics tests.
+
+## Dependency policy
+
+- `package-lock.json` is committed and is the only source of installed versions.
+  `npm ci` is the reproducible install used by CI; run `npm install` only to
+  change dependencies deliberately, then commit the regenerated lockfile.
+- `npm audit --omit=dev` must report zero production vulnerabilities and
+  `npm audit` zero overall. CI fails on either report.
+- Upgrades are made one advisory at a time with the full frontend gate re-run
+  afterwards. `npm audit fix --force` and blanket major upgrades are not used.
+- React Router runs in declarative mode (`BrowserRouter` + `Routes`) only; the
+  application has no SSR, data-router or framework-mode routes.
 
 ## Routes
 

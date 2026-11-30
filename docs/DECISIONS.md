@@ -120,7 +120,9 @@ Format: ID, date, status, decision, rationale, consequences.
 ## DEC-008 — Initial schema via `create_all`; migrations deferred explicitly
 
 - **Date:** 2026-11-01
-- **Status:** Accepted (revisit before Phase 8)
+- **Status:** **Superseded by DEC-021 (2026-11-30).** Kept for history: it records
+  why migration tooling was deferred while there was no production data and no
+  second schema revision.
 - **Decision:** The seven metadata tables are created idempotently with
   `Base.metadata.create_all`. No migration tool is introduced in Phase 1, and
   `create_all` is never used to alter an existing table. Each telemetry dataset
@@ -346,3 +348,80 @@ Format: ID, date, status, decision, rationale, consequences.
   query the database. The loader is the place to add batching or caching in
   Phase 5, and the API cannot compute anything the analytics package cannot
   reproduce offline.
+
+---
+
+## DEC-021 — Alembic is the authoritative schema migration mechanism (supersedes DEC-008)
+
+- **Date:** 2026-11-30
+- **Status:** Accepted — supersedes DEC-008
+- **Decision:** Schema evolution is owned by Alembic. `Base.metadata` in
+  `models/` is the single schema definition; the baseline revision
+  `e38c381df567` creates the seven metadata tables, and every future schema change
+  is a reviewed revision file under `src/apextrace/migrations/versions/`.
+
+  **Configuration.** `alembic.ini` at the repository root sets
+  `script_location = apextrace:migrations` (the migrations are package data, so
+  an installed wheel resolves them) and a default
+  `sqlalchemy.url = sqlite:///./data/metadata.sqlite3`. `migrations/env.py`
+  targets `Base.metadata` with `compare_type=True`, renders batch operations on
+  SQLite, enables `PRAGMA foreign_keys=ON` on the connection, and honours
+  `config.attributes["database_url"]` so tests can point at a temporary file
+  without touching settings. When that attribute is absent the URL comes from
+  `get_settings().database_url`, so `DATABASE_URL` in the environment is the
+  operational override.
+
+  **Execution.** `alembic upgrade head` from the repository root, or
+  `python -m alembic ...` when the console script is not on `PATH`.
+  `alembic check` is the gate that proves models and revisions agree; it currently
+  reports "No new upgrade operations detected".
+
+  **Initialization.** A fresh database is created with `alembic upgrade head`.
+  `Database.create_schema()` (`Base.metadata.create_all`) **remains in the
+  codebase** as the ingestion bootstrap: `IngestionService.ingest` calls it before
+  its first write and the API/tests call it for fixture databases. It is retained
+  deliberately so ingestion still works against an empty SQLite file. It is a
+  no-op once any application table exists, so it cannot silently add a table to
+  an existing database; it must never be used to alter an existing table.
+
+  **Existing databases.** A database created by the `create_all` bootstrap has the
+  tables but no `alembic_version` row. It is brought under Alembic in three steps:
+  back up the file, confirm the live schema matches the models (an empty
+  `alembic check` or `compare_metadata` result), then `alembic stamp head`.
+  `alembic upgrade head` must **not** be run against an un-stamped database that
+  already contains the tables; the initial revision would attempt to create them
+  again.
+
+  **Failure handling.** Alembic aborts the revision on the first error and does
+  not advance `alembic_version`. SQLite DDL is not transactional (Alembic reports
+  "Will assume non-transactional DDL"), so a failure part-way through a revision
+  can leave a partially applied schema: restore from the backup, fix forward with
+  a new revision, and re-run. A `downgrade` drops schema objects and is only
+  acceptable for a disposable database.
+
+  **Verification.** `tests/integration/test_migrations.py` exercises both paths:
+  `upgrade head` → `check` → `downgrade base` leaves no application tables, and an
+  existing `create_all` database can be stamped and then upgraded without losing
+  its rows.
+
+- **Rationale:** DEC-008 deferred migrations because there was no production data
+  and no second schema revision. Both conditions have changed: the metadata schema
+  is now consumed by read APIs and corner analysis, and silent drift between an
+  existing database and `models/` would surface as a runtime `OperationalError`
+  (`no such table`, or a missing column) rather than as a reviewable change.
+  Keeping `create_all` as a bootstrap avoids breaking ingestion, while the stamp
+  path gives existing databases a one-time, data-preserving adoption route.
+
+- **Consequences:**
+  - A schema change requires a revision file; editing `models/` alone leaves
+    `alembic check` non-empty and is treated as an incomplete change.
+  - `create_all` is **not** eliminated. It remains a bootstrap, and the API does
+    not create tables on startup, so pointing the API at an empty database
+    returns 500 `INTERNAL_ERROR` on data routes and `503 degraded` on readiness
+    until `alembic upgrade head` has run.
+  - The container image ships the migration package but not `alembic.ini`, so
+    migrations are executed from a checkout against the mounted data directory;
+    adding a migration step to the image entrypoint would need that file copied
+    and is not part of this decision.
+  - Autogenerate is not gated in CI yet; new revisions still require the author to
+    run `alembic check` locally.

@@ -13,9 +13,10 @@ FastF1 (network / on-disk cache)
   -> SQLite metadata + Parquet telemetry
   -> (Phase 2, implemented) analytics/  preparation, distance grid, alignment,
                                         overlay, delta, gain/loss intervals
-  -> (Phase 3, planned) corner model and window metrics
-  -> (Phase 4, planned) FastAPI routes -> clients
-  -> (Phase 7, planned) dashboard consuming the API only
+  -> (Phase 3, implemented) corner/     packaged marker snapshots, windows,
+                                        braking / entry / minimum / exit metrics
+  -> (Phase 4, implemented) FastAPI routes -> clients
+  -> (Phase 7, implemented) dashboard consuming the API only
 ```
 
 Nothing above the client knows FastF1 exists. Nothing inside repositories knows
@@ -120,7 +121,7 @@ file size, SHA-256, storage schema version, FastF1 version, creation timestamp.
   `IngestionAbortedError`; metadata already committed stays valid and a retry
   converges without duplicates.
 
-## Analytics architecture (Phase 2 implemented, Phase 3 planned)
+## Analytics architecture (Phase 2 and Phase 3 implemented)
 
 Phase 2 is implemented in `src/apextrace/analytics/` and documented in
 [TELEMETRY_ANALYSIS.md](TELEMETRY_ANALYSIS.md). The modules are: `channels.py`
@@ -162,29 +163,78 @@ Measured defaults: 5 m grid, 50 m maximum interpolation gap, 0.0005 s per-step
 noise, 0.02 s minimum net change, 50 m minimum interval length. See
 [TELEMETRY_ANALYSIS.md](TELEMETRY_ANALYSIS.md) for the measurements behind them.
 
-### Corner model (Phase 3, planned)
+### Corner model (Phase 3, partial)
 
-- Corner metadata is explicit, versioned data (identifier, direction, optional
-  name), not an implicit property of a detection run.
-- Each corner window is defined by distance boundaries for entry, apex and exit.
-  Metrics are computed only inside those boundaries; the alignment layer already
-  accepts an explicit `start_m`/`end_m` window for this purpose.
-- Detection may propose corners, but proposals become analysis inputs only after
-  being stored as metadata, so a change to the detector cannot silently rewrite
-  historical comparisons.
+Corner metadata is **packaged data, not a runtime detection run**. There are two
+paths and they must not be confused:
+
+- `corner/circuits.py` retrieves markers from FastF1's `Session.get_circuit_info()`
+  and validates them (finite, strictly increasing distances). This is a
+generation-time path and is never called from an HTTP request.
+- `services/corner_metadata.py` reads the checked-in snapshot for one
+  year/round/session through `importlib.resources`, with no network access. The
+  API depends only on this reader.
+
+Only `resources/circuits/2022-r16-Q.json` (Monza 2022 qualifying, 11 markers)
+currently ships; any other session correctly reports corner metadata as
+unavailable rather than synthesising turns.
+
+Markers are MultiViewer track markers, **not physical apexes**. Each corner gets
+an explicit distance window from `CornerWindowConfig` (entry, exit, minimum-speed
+window, braking-search window, maximum gap), and the four metrics — braking
+transition, entry speed, minimum observed speed, exit speed — are computed only
+inside those boundaries by `corner/metrics.py`.
+
+Not implemented: automatic corner detection, corner naming/direction, turn-in
+distance, throttle-application metrics, start/finish seam wrapping, and a
+backend corner-comparison endpoint. The dashboard compares per-lap metric
+responses instead.
+
+### API surface
+
+The API is read-only: every route is `GET` (broadened to `HEAD` by middleware),
+there is no authentication and no write path. The surface is **13 paths**:
+
+| Group | Paths |
+| --- | --- |
+| Catalogue | `/seasons`, `/events`, `/sessions`, `/sessions/{session_id}`, `/sessions/{session_id}/drivers`, `/sessions/{session_id}/laps` |
+| Telemetry | `/telemetry/channels`, `/sessions/{session_id}/laps/{lap_id}/telemetry`, `/telemetry/compare` |
+| Corners | `/sessions/{session_id}/corners`, `/sessions/{session_id}/corners/{corner_number}` |
+| Health | `/health`, `/health/ready` |
+
+Handlers resolve a service, call one method and serialise the result; no handler
+builds SQL or computes analytics that `analytics/` and `corner/` cannot reproduce
+offline. Failures share one envelope: `{"error": {"code", "message", "details"}}`.
 
 ### API and dashboard boundary
 
-- The API is read-only in Phase 4 and never performs analytics inline that the
-  analytics package cannot reproduce.
+- The API never performs analytics inline that the analytics package cannot
+  reproduce.
 - The Phase 7 dashboard consumes the HTTP API only. It must not open SQLite or
   Parquet files directly.
 
+## Schema migrations
+
+Alembic owns schema evolution; see DEC-021, which supersedes DEC-008.
+
+- Revision `e38c381df567` is the baseline and creates the seven metadata tables.
+- `alembic.ini` sets `script_location = apextrace:migrations`; `env.py` targets
+  `Base.metadata` with `compare_type=True` and batch rendering on SQLite.
+- `alembic upgrade head` initialises a fresh database. `Database.create_schema()`
+  (`create_all`) **remains** as the ingestion bootstrap and is called by
+  `IngestionService` before its first write, so a newly ingested database has the
+  tables but no revision row; such a database is brought under Alembic with
+  `alembic stamp head` after a schema comparison and backup.
+- The initial migration is never run against an un-stamped database that already
+  contains the tables.
+
 ## Deferred
 
-- Alembic migrations: the initial schema is created idempotently with
-  `create_all`; an existing database is never altered. This must be replaced
-  before Phase 8.
-- Corner intelligence (Phase 3), HTTP resources (Phase 4), caching (Phase 5),
-  extended race context (Phase 6) and the dashboard (Phase 7) are later phases and
-  remain unimplemented.
+- Derived-result caching and production load testing (Phase 5).
+- Extended race context: classification, positions, standings, weather, replay
+  (Phase 6). These are absent by design rather than approximated from
+  coordinates.
+- Corner snapshots beyond Monza 2022 qualifying, a physical apex model, seam
+  wrapping, turn-in and throttle metrics, and a corner-comparison endpoint
+  (Phase 3 remainder).
+- Machine learning (Phase 9) — only after the deterministic baselines hold.

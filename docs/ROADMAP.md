@@ -1,25 +1,18 @@
-# ApexTrace Master Roadmap v2
-
-Eleven phases, numbered **Phase 0 through Phase 10**. Only the authorised phase is
-worked on; every phase stops for approval before the next begins.
+# ApexTrace Roadmap
 
 Live status: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 Decisions: [DECISIONS.md](DECISIONS.md). Ingestion reference:
 [DATA_INGESTION.md](DATA_INGESTION.md).
 
-## Roadmap v2 scope
+This roadmap reflects the current repository, not the original planned phase
+order. Completed work is distinguished from limited coverage and unverified
+deployment claims.
 
-The v2 roadmap extends the original plan with:
+## Current scope
 
-1. distance-aligned telemetry comparison,
-2. a generated common distance grid,
-3. explicit handling of continuous versus discrete channels,
-4. target-versus-reference time delta,
-5. time-gain and time-loss intervals,
-6. corner metadata with explicitly defined corner windows,
-7. read-only session, driver and lap APIs,
-8. an integrated frontend dashboard,
-9. production readiness and defined future extensions.
+The repository includes FastF1 ingestion, SQLite metadata, Parquet telemetry,
+distance-aligned analytics, versioned circuit-marker resources, read-only APIs,
+and eight API-backed frontend routes. A fresh checkout contains no real dataset.
 
 ## Phase 0 — Foundation and verification
 **Status: complete.** See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
@@ -30,7 +23,7 @@ The v2 roadmap extends the original plan with:
 - Exit criteria: reproducible setup and all baseline tests passing.
 
 ## Phase 1 — Real data ingestion
-**Status: complete and verified against real Formula 1 data.** See
+**Status: implemented and historically verified against real Formula 1 data.** See
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and
 [DATA_INGESTION.md](DATA_INGESTION.md).
 - Configure the FastF1 cache.
@@ -49,16 +42,15 @@ Build the deterministic core that every later comparison feature depends on.
 - **Comparison basis.** Express every channel against lap distance rather than
   elapsed samples, so two laps driven at different speeds are compared at the same
   point on the track.
-- **Distance basis.** Derive cumulative lap distance from the stored `Distance`
-  channel where present, with a documented fallback (integration of speed over
-  time) and explicit monotonicity repair that is reported, never silent.
-- **Common distance grid.** Generate one grid shared by target and reference over
-  `[0, min(lap distances)]` at a recorded step, and align both laps onto it.
+- **Distance basis.** Validate the stored `Distance` channel; if absent, integrate
+  speed and elapsed time with the trapezoidal rule. Small distance jitter is
+  reported and flattened within a 1 m tolerance; larger decreases reject the lap.
+- **Common distance grid.** Generate one grid shared by compared laps over their
+  common observed distance range at a recorded step.
 - **Continuous versus discrete channels.** Linear interpolation for continuous
-  channels (speed, throttle, brake pressure, RPM, relative distance, position).
-  Hold-last-value semantics for discrete channels (gear, DRS state, categorical
-  source/status). Gaps beyond a documented threshold remain missing instead of
-  being bridged.
+  channels (speed, throttle, RPM, relative distance, position). Zero-order hold
+  for boolean/discrete channels (brake state, gear, DRS code). Gaps beyond a
+  documented threshold remain missing.
 - **Target versus reference.** Explicit roles and a documented sign convention:
   both laps must belong to the same session and both must be `available`.
 - **Time delta.** Compute elapsed-time difference at every grid distance
@@ -73,65 +65,80 @@ Build the deterministic core that every later comparison feature depends on.
   cases (known answers), reproducible against the verified 2022 Monza dataset.
 
 ## Phase 3 — Corner intelligence
-**Status: pending.**
-- **Corner metadata.** A versioned corner model per event: identifier, optional
-  name, direction, and the distance boundaries that define its window.
-- **Explicit corner windows.** Every corner has entry, apex and exit boundaries
-  expressed in distance, so every metric is computed from a stated window rather
-  than an implicit heuristic.
-- Detection proposes candidate corners; proposals are reviewed and stored as
-  explicit metadata, so analysis never silently depends on an algorithm change.
-- Derive braking point, turn-in, minimum speed and its distance, throttle
-  application, exit speed and time spent in the window.
-- Compare corner performance between drivers on the same window definitions.
-- Exit criteria: reproducible corner-level comparison with explainable
-  calculations and window provenance on every metric.
+**Status: partial.**
+- A generic, schema-versioned snapshot loader is keyed by season/round/session.
+- Only the 2022 Italian GP qualifying snapshot (Monza) is bundled; other sessions
+  return unavailable metadata until verified source snapshots are provided.
+- Current metrics are braking transition, entry speed, minimum observed speed and
+  exit speed around a source marker. Markers are not physical apexes or named
+  turns. Automatic detection, throttle-application and turn-in metrics are absent.
+- The frontend compares per-lap API metric responses; no dedicated backend
+  corner-comparison endpoint exists.
+- Window/gap rules, non-extrapolation and start/finish limitations are documented
+  in [TELEMETRY_ANALYSIS.md](TELEMETRY_ANALYSIS.md).
 
 ## Phase 4 — Read-only REST API
-**Status: pending.**
-- Read-only session, event and driver resources: list and detail.
-- Lap resources: lap listing per driver, lap detail with timing and status, and
-  lap telemetry retrieval.
-- Stable Pydantic contracts, consistent error envelopes and pagination where
-  result sets are unbounded.
-- OpenAPI review and endpoint-level integration tests.
-- Exit criteria: a documented read-only API covering every implemented analytics
-  result, with no write endpoints.
+**Status: implemented.**
+- Read-only season/event/session, driver and lap catalogue endpoints.
+- Lap telemetry, comparison, channel registry, corner markers/metrics, health and
+  readiness endpoints with typed response schemas and pagination.
+- OpenAPI is available at `/openapi.json`; API and error behavior are covered by
+  backend tests.
+- No race classification, standings, weather or replay endpoints are exposed.
 
 ## Phase 5 — Performance and reliability
-**Status: pending.**
-- Cache expensive derived results with explicit invalidation keys.
-- Profile telemetry loading, grid generation and delta computation.
-- Add structured logging, robust error handling and benchmark coverage.
-- Exit criteria: measured performance and reliable repeated requests.
+**Status: partial.**
+- Database lifecycle, telemetry atomic writes/integrity checks, explicit API
+  errors, environment validation and migrations are implemented.
+- Ruff, mypy, pytest, pip-audit, frontend tests, typecheck, lint, build and both
+  npm audits have CI workflow definitions; hosted execution remains unverified.
+- Derived-result caching and production load/profile testing remain open.
 
 ## Phase 6 — Extended race-context analytics
-**Status: pending.**
+**Status: not implemented.**
 - Sector analysis and pace evolution.
 - Consistency and lap-to-lap variation.
 - Tyre/stint and degradation analysis where the data supports it.
-- Race-pace comparisons and event summaries, with session context (track
-  evolution, weather, fuel and tyre state) stated wherever it is claimed.
-- Exit criteria: validated engineering metrics with documented assumptions.
+- Race classification, positions, standings, weather and replay are not currently
+  available through the API. Do not derive running order from track coordinates.
+- Lap sector times are stored and displayed, but no sector comparison product or
+  endpoint is implemented.
 
 ## Phase 7 — Integrated frontend dashboard
-**Status: pending.**
+**Status: implemented with feature limitations.**
 - Consume the public API only; the dashboard must not read SQLite or Parquet.
 - Session/driver/lap selection, comparison view, delta trace, gain/loss intervals
   and corner breakdown.
 - Loading, empty, partial-data and error states for every view.
-- Exit criteria: a dashboard reproducing API results without recomputing
-  analytics client-side.
+- Some display summaries are simple arithmetic over returned API values; the
+  dashboard does not recreate the backend telemetry alignment/delta engine.
+- Race Highlights explicitly shows unavailable states instead of a mock replay.
+- Eight routes exist: Overview, Compare, Corners, Explorer, Driver Profile,
+  Analysis, Race Highlights and Settings.
+- A 33-test Vitest/Testing Library suite covers adapters, resource hooks, chart
+  options, routing and the Compare/Settings screens; coverage is reported without
+  an enforced threshold.
+- All eight routes were also exercised in a real browser on 2026-11-30 against a
+  disposable synthetic session: React Router 7 navigation, ECharts 6 rendering,
+  empty/unavailable states and API-failure recovery worked without a crash.
+  Real-data and production-origin browser checks remain open.
 
 ## Phase 8 — Production readiness, Docker and public demo
-**Status: pending.**
-- Configuration and secrets hardening.
-- Complete Docker workflow, including the ingestion image.
-- Schema migrations (the current `create_all` approach must be replaced).
-- CI, deployment documentation, operational logging and a security review.
-- Public demo environment with documented data provenance.
-- Exit criteria: reproducible deployment, operational documentation and a working
-  public demo.
+**Status: partial; no external deployment performed.**
+- Docker configuration, environment variables, Alembic baseline migration,
+  deployment documentation and CI workflows exist. The image now copies
+  `alembic.ini` and the packaged migrations, runs `alembic heads` at build time and
+  runs as a non-root user; Compose defines a readiness health check. Readiness
+  reports an un-stamped or behind-head schema as degraded.
+- The ingestion CLI retains `create_all` bootstrap compatibility, but it is a
+  no-op once any application table exists, so it cannot add tables outside
+  Alembic. Existing databases require a backup and verified schema baseline before
+  `alembic stamp head`; do not run the initial migration blindly against an
+  existing schema.
+- No image build, container run, container re-creation persistence test or
+  vulnerability scan was possible: the host has no Docker engine. Hosted CI,
+  production secrets/volumes, live backend hosting and a public demo still require
+  environment-specific verification and approval.
 
 ## Phase 9 — Optional machine learning and additional data sources
 **Status: future enhancement.**
@@ -150,10 +157,36 @@ Build the deterministic core that every later comparison feature depends on.
 - Final end-to-end verification and public documentation.
 - Exit criteria: authorised, tested, documented release.
 
-## Cross-phase rules
+## Ordered next work
+
+### Essential
+
+1. Build and run the Docker image with a functioning Docker engine; verify
+   container readiness and that the persistent data mount survives restart.
+2. Browser validation against a **real** provisioned dataset, plus production
+   CORS and hosted deep-link behavior. The frontend-to-backend workflow itself
+   was verified in a browser on 2026-11-30 with a disposable synthetic fixture
+   (all eight routes, live API calls, ECharts rendering, failure states); that is
+   a UI/integration check, not a real-data one.
+3. Run the checked-in CI workflows on GitHub Actions; local workflow files do
+   not prove hosted execution.
+4. Add circuit snapshots only from source-verified metadata. Keep race and
+   sector features unavailable until supported by source data and validated
+   response contracts.
+
+### Optional
+
+- API response-size, concurrency and browser-render performance profiling;
+  introduce caching only with a tested invalidation contract.
+- More verified circuit snapshots and comparison convenience endpoints.
+- Weather, race-context and season-level analytics where reliable source data
+  and provenance are available.
+- Machine learning only after deterministic baseline accuracy is established.
+
+## Cross-cutting rules
 
 1. Real data is verified, never simulated; synthetic fixtures are labelled.
-2. Missing values stay missing until a phase explicitly defines replacement rules.
+2. Missing values remain missing; gaps are not bridged without a declared rule.
 3. A corrupt or unverifiable dataset is reported, never silently replaced.
-4. Deterministic analytics precede any learned model.
-5. No phase begins before the previous one is reported and approved.
+4. Derived metrics state units, windows, assumptions and provenance.
+5. No external deployment or repository publication without explicit approval.

@@ -23,8 +23,12 @@ deprecates `Cache.enable_cache` in favour of `Cache.configure(cache_dir=...)`, s
 the supported call is preferred and `enable_cache` is used only when `configure`
 is absent (older releases inside the declared dependency range).
 
-The cache makes repeat ingestion local: the verified 2022 run took 11.3 s on a
-cold start and 2.0 s once cached, with no re-download.
+The cache makes repeat ingestion local. Timings depend on the session, cache
+state and network: the historical single-driver 2022 check took 11.3 s cold and
+2.0 s on its cached repeat, while the later isolated full-session ingest of the
+same qualifying session took 295.7 s for 260 laps and 371,956 rows. Those are
+historical measurements from a working copy with real data; they are not
+reproducible offline and are not a benchmark of the current host.
 
 ## CLI
 
@@ -163,28 +167,59 @@ mypy
 The suite never contacts the network. Synthetic fixtures live in `tests/support.py`
 and are clearly labelled synthetic; no test presents them as Formula 1 data.
 
-## Verifying an ingested dataset
+## Verify and query an ingested dataset
+
+Verify every stored dataset against its recorded file size, SHA-256 and row
+count through the storage API, so the same checks the API uses are exercised:
 
 ```python
-import hashlib
-from pathlib import Path
+from sqlalchemy import select
 
 from apextrace.core.config import get_settings
 from apextrace.db.database import Database
 from apextrace.models import TelemetryDataset
+from apextrace.storage.telemetry_store import TelemetryStore
 
 settings = get_settings()
 database = Database(settings.database_url)
+store = TelemetryStore(settings.telemetry_data_dir)
+failures: list[str] = []
 with database.session() as session:
-    for dataset in session.query(TelemetryDataset).all():
-        path = settings.telemetry_data_dir / dataset.relative_path
-        checksum = hashlib.sha256(path.read_bytes()).hexdigest()
-        print(dataset.relative_path, dataset.row_count, checksum == dataset.sha256)
+    for dataset in session.scalars(select(TelemetryDataset)).all():
+        report = store.verify(
+            relative_path=dataset.relative_path,
+            sha256=dataset.sha256,
+            row_count=dataset.row_count,
+            file_size_bytes=dataset.file_size_bytes,
+        )
+        print(dataset.relative_path, report.status.value, report.detail)
+        if not report.is_ok:
+            failures.append(dataset.relative_path)
 database.dispose()
+if failures:
+    raise SystemExit(f"Integrity verification failed for {len(failures)} dataset(s)")
 ```
 
-Expected layout for the verified run:
+Then start the API and discover identifiers from the catalogue rather than
+assuming them (responses are paginated; use `items` and `meta.total`):
+
+```bash
+curl "http://127.0.0.1:8000/api/v1/sessions?year=2022&limit=200"
+curl "http://127.0.0.1:8000/api/v1/sessions/<session_id>/laps?driver_number=16&limit=200"
+curl "http://127.0.0.1:8000/api/v1/sessions/<session_id>/laps/<lap_id>/telemetry?verify_integrity=true"
+curl "http://127.0.0.1:8000/api/v1/telemetry/compare?session_id=<session_id>&reference_lap_id=<lap_id>&target_lap_id=<lap_id>"
+```
+
+The comparison requires two distinct lap IDs from the same session. Corner
+metadata comes from `/api/v1/sessions/<session_id>/corners`, and only sessions
+with a matching bundled resource snapshot have it; others return `503` rather
+than inferred markers.
+
+Historical layout for the verified run:
 
 ```text
 data/telemetry/2022/16_italian_grand_prix/q/16/lap_001.parquet
 ```
+
+That data is not shipped with the source checkout. A clean checkout contains no
+database or telemetry files; ingest a session locally before querying it.
