@@ -242,21 +242,31 @@ export function CornersPage() {
                     return (
                       <tr
                         key={entry.label}
-                        onClick={() => selectCorner(entry.number, entry.letter)}
+                        onClick={(event) => {
+                          // Row-wide pointer selection so a click anywhere in the row
+                          // still selects it. The marker button below is the only
+                          // focusable control; clicks that originate on it are
+                          // ignored here so one activation never selects twice.
+                          if ((event.target as HTMLElement).closest('button')) return;
+                          selectCorner(entry.number, entry.letter);
+                        }}
                         className={cn(
                           'cursor-pointer border-b border-line-soft/60 transition-colors last:border-0',
                           selected ? 'bg-accent/[0.08]' : 'hover:bg-ink-850/60',
                         )}
                       >
                         <td className="px-3 py-1.5">
-                          <span
+                          <button
+                            type="button"
+                            onClick={() => selectCorner(entry.number, entry.letter)}
+                            aria-pressed={selected}
                             className={cn(
-                              'font-mono text-[10px]',
+                              'rounded font-mono text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                               selected ? 'text-accent-soft' : 'text-slate-400',
                             )}
                           >
                             T{entry.label}
-                          </span>
+                          </button>
                         </td>
                         <td className="px-3 py-1.5 text-right font-mono text-slate-400">
                           {formatDistance(entry.marker_distance_m, settings.units)}

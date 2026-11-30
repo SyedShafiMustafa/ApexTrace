@@ -20,6 +20,11 @@ export function SettingsPage() {
 
   const healthRes = useApiResource((signal) => api.health(signal), []);
   const readinessRes = useApiResource((signal) => api.readiness(signal), []);
+  const cornersRes = useApiResource(
+    (signal) => (session ? api.corners(session.id, signal) : Promise.resolve(null)),
+    [session?.id],
+    { enabled: session !== null },
+  );
 
   return (
     <div className="space-y-4">
@@ -244,9 +249,23 @@ export function SettingsPage() {
               />
               <Row
                 dataset="Corner metrics"
-                scope="11 markers per circuit"
-                status="available"
-                detail="Marker distance, coordinates, angle and per-lap metrics."
+                scope={
+                  cornersRes.data
+                    ? `${cornersRes.data.circuit.corner_count} markers`
+                    : cornersRes.loading
+                      ? 'Loading'
+                      : 'Unavailable'
+                }
+                status={
+                  cornersRes.loading ? 'partial' : cornersRes.data ? 'available' : 'unavailable'
+                }
+                detail={
+                  cornersRes.data
+                    ? `Session-specific source markers for ${cornersRes.data.circuit.circuit_name}.`
+                    : cornersRes.error
+                      ? cornersRes.error.message
+                      : 'No session-specific circuit marker metadata is available.'
+                }
               />
             </tbody>
           </table>

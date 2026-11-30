@@ -113,6 +113,11 @@ export function toTrace(
   const rpm = channelValues(channels, 'RPM');
   const drs = channelValues(channels, 'DRS');
 
+  // A Speed channel can be present but entirely null (for example when every
+  // grid point fell into a gap). That is not a usable trace, so report it as
+  // unavailable instead of returning an empty one.
+  if (!speed.some((value) => value !== null && value !== undefined)) return null;
+
   const samples: TelemetrySample[] = [];
   for (let index = 0; index < distanceM.length; index += 1) {
     const speedValue = speed[index] ?? null;
@@ -151,6 +156,21 @@ export function toComparison(comparison: Comparison): ComparisonResult {
     return value === null || value === undefined ? [] : [{ distanceM: distance, deltaSeconds: value }];
   });
 
+  // A null net change means the interval's magnitude is unknown, not zero.
+  // Drop it rather than fabricating a neutral 0 s gain.
+  const gainIntervals = comparison.intervals.intervals.flatMap((interval) =>
+    interval.net_change_seconds === null
+      ? []
+      : [
+          {
+            startM: interval.start_m,
+            endM: interval.end_m,
+            gainSeconds: interval.net_change_seconds,
+            classification: interval.classification,
+          },
+        ],
+  );
+
   return {
     sessionId: comparison.session_id,
     referenceLapId: comparison.reference.id,
@@ -160,12 +180,7 @@ export function toComparison(comparison: Comparison): ComparisonResult {
     signConvention: comparison.delta.sign_convention,
     validCount: comparison.delta.valid_count,
     pointCount: comparison.delta.point_count,
-    gainIntervals: comparison.intervals.intervals.map((interval) => ({
-      startM: interval.start_m,
-      endM: interval.end_m,
-      gainSeconds: interval.net_change_seconds ?? 0,
-      classification: interval.classification,
-    })),
+    gainIntervals,
   };
 }
 
