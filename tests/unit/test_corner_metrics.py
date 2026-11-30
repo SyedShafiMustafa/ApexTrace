@@ -47,14 +47,29 @@ def _prepared_lap(distance, elapsed, speed, *, brake=None, gear=None, **kwargs):
     )
 
 
-def make_window(marker_distance_m, *, approach_m=60.0, entry_before_marker_m=20.0, min_speed_pre_marker_m=30.0, min_speed_post_marker_m=30.0, exit_after_marker_m=20.0, max_gap_m=40.0, min_valid_speed_samples: int = 4):
+def make_window(
+    marker_distance_m,
+    *,
+    approach_m=60.0,
+    entry_before_marker_m=20.0,
+    min_speed_pre_marker_m=30.0,
+    min_speed_post_marker_m=30.0,
+    exit_after_marker_m=20.0,
+    max_gap_m=40.0,
+    min_valid_speed_samples: int = 4,
+):
 
-    lap_length = 6000.0  # dummy lap length; only used by window.apply_start_finish_wrap when passed an actual marker distance and a lap length
+    # Dummy lap length: only used by window.apply_start_finish_wrap when it is
+    # passed an actual marker distance and a lap length.
+    lap_length = 6000.0
     return CornerWindow(
         marker_distance_m=marker_distance_m,
         entry_distance=marker_distance_m - entry_before_marker_m,
         exit_distance=marker_distance_m + exit_after_marker_m,
-        min_speed_window=(marker_distance_m - min_speed_pre_marker_m, marker_distance_m + min_speed_post_marker_m),
+        min_speed_window=(
+            marker_distance_m - min_speed_pre_marker_m,
+            marker_distance_m + min_speed_post_marker_m,
+        ),
         braking_search_window=(marker_distance_m - approach_m, marker_distance_m),
         lap_length_m=lap_length,
         max_gap_m=max_gap_m,
@@ -159,7 +174,12 @@ def test_entry_speed_no_extrapolation_despite_gap() -> None:
 def test_min_speed_detected() -> None:
     distance = np.array([170, 175, 180, 185, 190])
     speed = np.array([250, 240, 200, 220, 260])
-    window = make_window(200, min_speed_pre_marker_m=30, min_speed_post_marker_m=30, min_valid_speed_samples=2)
+    window = make_window(
+        200,
+        min_speed_pre_marker_m=30,
+        min_speed_post_marker_m=30,
+        min_valid_speed_samples=2,
+    )
     lap = _prepared_lap(distance, [0, 1, 2, 3, 4], speed)
     result = min_speed(lap, window, AlignmentConfig(max_gap_m=40))
     assert result.status.value == "available"
@@ -170,7 +190,12 @@ def test_min_speed_detected() -> None:
 def test_min_speed_with_valid_gap() -> None:
     distance = np.array([170, 175, 180, 191, 195])  # gap from 180 to 191 = 11 within 40
     speed = np.array([250, np.nan, 200, 220, 230])
-    window = make_window(200, min_speed_pre_marker_m=30, min_speed_post_marker_m=30, min_valid_speed_samples=2)
+    window = make_window(
+        200,
+        min_speed_pre_marker_m=30,
+        min_speed_post_marker_m=30,
+        min_valid_speed_samples=2,
+    )
     lap = _prepared_lap(distance, [0, 1, 2, 3, 4], speed)
     result = min_speed(lap, window, AlignmentConfig(max_gap_m=40))
     assert result.status.value == "available"
@@ -181,7 +206,12 @@ def test_min_speed_with_valid_gap() -> None:
 def test_min_speed_insufficient_valid_samples() -> None:
     distance = np.array([170, 180])
     speed = np.array([250, 250])
-    window = make_window(200, min_speed_pre_marker_m=30, min_speed_post_marker_m=30, min_valid_speed_samples=4)
+    window = make_window(
+        200,
+        min_speed_pre_marker_m=30,
+        min_speed_post_marker_m=30,
+        min_valid_speed_samples=4,
+    )
     lap = _prepared_lap(distance, [0, 1], speed)
     result = min_speed(lap, window, AlignmentConfig(max_gap_m=40))
     assert result.status.value == "incomplete"
@@ -190,7 +220,12 @@ def test_min_speed_insufficient_valid_samples() -> None:
 def test_min_speed_no_valid_samples() -> None:
     distance = np.array([170, 180])
     speed = np.array([np.nan, np.nan])
-    window = make_window(200, min_speed_pre_marker_m=30, min_speed_post_marker_m=30, min_valid_speed_samples=2)
+    window = make_window(
+        200,
+        min_speed_pre_marker_m=30,
+        min_speed_post_marker_m=30,
+        min_valid_speed_samples=2,
+    )
     lap = _prepared_lap(distance, [0, 1], speed)
     result = min_speed(lap, window, AlignmentConfig(max_gap_m=40))
     assert result.status.value == "incomplete"
@@ -199,7 +234,12 @@ def test_min_speed_no_valid_samples() -> None:
 def test_min_speed_window_edge_sample() -> None:
     distance = np.array([170, 190, 210])
     speed = np.array([200, 220, 250])
-    window = make_window(200, min_speed_pre_marker_m=30, min_speed_post_marker_m=10, min_valid_speed_samples=1)
+    window = make_window(
+        200,
+        min_speed_pre_marker_m=30,
+        min_speed_post_marker_m=10,
+        min_valid_speed_samples=1,
+    )
     lap = _prepared_lap(distance, [0, 1, 2], speed)
     result = min_speed(lap, window, AlignmentConfig(max_gap_m=40))
     assert result.status.value == "available"
@@ -251,3 +291,74 @@ def test_braking_all_gear_and_speed_channels_present() -> None:
     # other channels unaffected
     assert "nGear" in lap.channels
     assert "Brake" in lap.channels
+
+
+def test_braking_point_does_not_infer_transition_across_a_large_gap() -> None:
+    distance = np.array([140, 185, 200])
+    brake = np.array([0, 1, 1])
+    speed = np.ones_like(distance) * 150
+    lap = _prepared_lap(distance, [0, 1, 2], speed, brake=brake)
+
+    result = braking_point(lap, make_window(200), AlignmentConfig(max_gap_m=50))
+
+    assert result.status.value == "unavailable"
+    assert result.braking_distance is None
+    assert "distance gap" in result.reason
+
+
+def test_entry_speed_uses_the_tighter_corner_window_gap_limit() -> None:
+    window = make_window(200, entry_before_marker_m=20, max_gap_m=40)
+    lap = _prepared_lap([160, 205], [0, 1], [100.0, 120.0])
+
+    result = entry_speed(lap, window, AlignmentConfig(max_gap_m=50))
+
+    assert result.status.value == "unavailable"
+    assert result.measurement is None
+
+
+def test_exit_speed_uses_the_tighter_corner_window_gap_limit() -> None:
+    window = make_window(200, exit_after_marker_m=20, max_gap_m=40)
+    lap = _prepared_lap([200, 245], [0, 1], [100.0, 140.0])
+
+    result = exit_speed(lap, window, AlignmentConfig(max_gap_m=50))
+
+    assert result.status.value == "unavailable"
+    assert result.measurement is None
+
+
+def test_braking_transition_at_the_gap_limit_is_still_resolved() -> None:
+    # The approach window starts at the first sample, so the only candidate gap
+    # is 185 - 145 = 40 m: exactly the window limit. The comparison is strict,
+    # so a gap equal to the limit is bridgeable and the transition is reported.
+    distance = np.array([145, 185, 200])
+    brake = np.array([0, 1, 1])
+    speed = np.ones_like(distance) * 150
+    lap = _prepared_lap(distance, [0, 1, 2], speed, brake=brake)
+
+    result = braking_point(lap, make_window(200), AlignmentConfig(max_gap_m=50))
+
+    assert result.status.value == "available"
+    assert result.braking_distance == pytest.approx(185.0)
+    assert "first brake-on transition" in result.reason
+
+
+def test_entry_speed_at_the_gap_limit_is_resolved() -> None:
+    # Bracket 160-200 m is exactly the 40 m window limit; the 50 m alignment
+    # limit is looser, so only the strict-vs-inclusive comparison decides.
+    window = make_window(200, entry_before_marker_m=20, max_gap_m=40)
+    lap = _prepared_lap([160, 200], [0, 1], [100.0, 140.0])
+
+    result = entry_speed(lap, window, AlignmentConfig(max_gap_m=50))
+
+    assert result.status.value == "available"
+    assert result.measurement == pytest.approx(120.0)
+
+
+def test_exit_speed_at_the_gap_limit_is_resolved() -> None:
+    window = make_window(200, exit_after_marker_m=20, max_gap_m=40)
+    lap = _prepared_lap([200, 240], [0, 1], [100.0, 140.0])
+
+    result = exit_speed(lap, window, AlignmentConfig(max_gap_m=50))
+
+    assert result.status.value == "available"
+    assert result.measurement == pytest.approx(120.0)

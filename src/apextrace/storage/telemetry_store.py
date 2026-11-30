@@ -152,7 +152,12 @@ class TelemetryStore:
             )
 
         destination = self._resolve(relative_path)
-        destination.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise TelemetryStorageError(
+                f"Failed to prepare telemetry directory for {relative_path!r}: {exc}"
+            ) from exc
         temporary = destination.parent / f".{destination.name}.{uuid4().hex}.tmp"
 
         try:
@@ -211,14 +216,22 @@ class TelemetryStore:
                 IntegrityStatus.MISSING, relative_path, "Parquet file does not exist"
             )
 
-        if file_size_bytes is not None and path.stat().st_size != file_size_bytes:
+        try:
+            actual_size = path.stat().st_size
+        except OSError as exc:
+            return IntegrityReport(IntegrityStatus.UNREADABLE, relative_path, str(exc))
+
+        if file_size_bytes is not None and actual_size != file_size_bytes:
             return IntegrityReport(
                 IntegrityStatus.SIZE_MISMATCH,
                 relative_path,
-                f"Expected {file_size_bytes} bytes, found {path.stat().st_size}",
+                f"Expected {file_size_bytes} bytes, found {actual_size}",
             )
 
-        actual_sha = _sha256_file(path)
+        try:
+            actual_sha = _sha256_file(path)
+        except OSError as exc:
+            return IntegrityReport(IntegrityStatus.UNREADABLE, relative_path, str(exc))
         if actual_sha != sha256:
             return IntegrityReport(
                 IntegrityStatus.CHECKSUM_MISMATCH,

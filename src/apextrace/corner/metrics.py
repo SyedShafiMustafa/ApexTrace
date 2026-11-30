@@ -30,6 +30,11 @@ from apextrace.corner.model import (
 )
 
 
+def _fingerprint(lap: PreparedLap) -> tuple[int, str, int]:
+    """Identify the lap a corner metric was computed for."""
+    return (lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number)
+
+
 def max_gap_for_window(config: Any, window: CornerWindow) -> float:
     """Use the tighter of the window max gap and the alignment max gap."""
     return min(window.max_speed_gap_m, float(getattr(config, "max_gap_m", window.max_gap_m)))
@@ -39,11 +44,15 @@ def _first_in_approach(
     brake_values: np.ndarray,
     distances: np.ndarray,
     window: CornerWindow,
+    max_gap_m: float,
 ) -> tuple[int | None, float | None, str]:
     """Return (index, distance, reason) for the first brake-on in the approach window.
 
     If brake is already on at the start of the window, returns (None, distance, "already_applied").
     If a transition is found within the window, returns (idx, distance, "detected").
+    If the sample before the transition is farther away than ``max_gap_m``, the
+    exact transition distance cannot be resolved, so it returns
+    (None, None, "gap_exceeded").
     If no transition within window and brake not on at start, returns (None, None, "not_observed").
     """
     search_start, search_end = window.braking_search_window
@@ -65,7 +74,12 @@ def _first_in_approach(
     # Find first transition to brake-on in window
     for i, val in enumerate(window_brake):
         if val >= 0.5:
-            # Transition observed at this sample
+            # A transition inside a distance gap wider than the declared limit
+            # cannot be placed honestly: the brake-on sample is real, but the
+            # transition happened somewhere across a gap this analysis refuses
+            # to bridge.
+            if window_distances[i] - window_distances[i - 1] > max_gap_m:
+                return None, None, "gap_exceeded"
             distance_at_transition = window_distances[i]
             return i + start_idx, distance_at_transition, "detected"
 
@@ -98,24 +112,26 @@ def braking_point(
         # a braking point from samples that do not exist.
         return CornerBrakingResult(
             corner_distance_m=window.marker_distance_m,
-            lap_identity_fingerprint=(
-                lap.identity.lap_id,
-                lap.identity.driver_number,
-                lap.identity.lap_number,
-            ),
+            lap_identity_fingerprint=_fingerprint(lap),
             braking_distance=None,
             status=CornerMetricStatus.UNAVAILABLE,
             units="m",
             reason="corner window lies outside the lap distance range",
         )
 
-    idx, distance, reason = _first_in_approach(brake_values, distances, window_clone)
+    idx, distance, reason = _first_in_approach(
+        brake_values,
+        distances,
+        window_clone,
+        max_gap_for_window(config, window),
+    )
 
     if reason == "not_observed":
-        # Could find no transition; check if brake was on at the start of lap at window start? report no observation
+        # No transition was found in the search window: report the absence
+        # rather than inferring a braking point.
         return CornerBrakingResult(
             corner_distance_m=window.marker_distance_m,
-            lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+            lap_identity_fingerprint=_fingerprint(lap),
             braking_distance=None,
             status=CornerMetricStatus.NOT_OBSERVED,
             units="m",
@@ -125,18 +141,31 @@ def braking_point(
     if reason == "already_applied":
         return CornerBrakingResult(
             corner_distance_m=window.marker_distance_m,
-            lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+            lap_identity_fingerprint=_fingerprint(lap),
             braking_distance=None,
             status=CornerMetricStatus.NOT_OBSERVED,
             units="m",
-            reason=f"brake was already applied at the start of the observable window ({distance:.1f} m)",
+            reason=(
+                "brake was already applied at the start of the observable window "
+                f"({distance:.1f} m)"
+            ),
+        )
+
+    if reason == "gap_exceeded":
+        return CornerBrakingResult(
+            corner_distance_m=window.marker_distance_m,
+            lap_identity_fingerprint=_fingerprint(lap),
+            braking_distance=None,
+            status=CornerMetricStatus.UNAVAILABLE,
+            units="m",
+            reason="braking transition cannot be resolved across a distance gap",
         )
 
     # detected
     assert distance is not None
     return CornerBrakingResult(
         corner_distance_m=window.marker_distance_m,
-        lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+        lap_identity_fingerprint=_fingerprint(lap),
         braking_distance=float(distance),
         status=CornerMetricStatus.AVAILABLE,
         units="m",
@@ -158,7 +187,7 @@ def entry_speed(
     if entry_dist < lap.distance_m[0] or entry_dist > lap.distance_m[-1]:
         return CornerEntrySpeedResult(
             corner_distance_m=window.marker_distance_m,
-            lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+            lap_identity_fingerprint=_fingerprint(lap),
             entry_distance=entry_dist,
             measurement=None,
             status=CornerMetricStatus.UNAVAILABLE,
@@ -167,12 +196,15 @@ def entry_speed(
         )
 
     speed, valid = interpolate_linear(
-        lap.distance_m, lap.channels["Speed"], np.array([entry_dist], dtype="float64"), config.max_gap_m
+        lap.distance_m,
+        lap.channels["Speed"],
+        np.array([entry_dist], dtype="float64"),
+        max_gap_for_window(config, window),
     )
     if not bool(valid[0]):
         return CornerEntrySpeedResult(
             corner_distance_m=window.marker_distance_m,
-            lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+            lap_identity_fingerprint=_fingerprint(lap),
             entry_distance=entry_dist,
             measurement=None,
             status=CornerMetricStatus.UNAVAILABLE,
@@ -182,18 +214,23 @@ def entry_speed(
     if not np.isfinite(speed[0]):
         return CornerEntrySpeedResult(
             corner_distance_m=window.marker_distance_m,
-            lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+            lap_identity_fingerprint=_fingerprint(lap),
             entry_distance=entry_dist,
             measurement=None,
             status=CornerMetricStatus.INCOMPLETE,
             units="km/h",
             reason="speed at the entry boundary is not finite",
-            warnings=(CornerMetricWarning(code="non_finite_entry_speed", message="Interpolated entry speed is not a finite value."),),
+            warnings=(
+                CornerMetricWarning(
+                    code="non_finite_entry_speed",
+                    message="Interpolated entry speed is not a finite value.",
+                ),
+            ),
         )
 
     return CornerEntrySpeedResult(
         corner_distance_m=window.marker_distance_m,
-        lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+        lap_identity_fingerprint=_fingerprint(lap),
         entry_distance=entry_dist,
         measurement=float(speed[0]),
         status=CornerMetricStatus.AVAILABLE,
@@ -218,7 +255,7 @@ def min_speed(
     if start_idx >= end_idx:
         return CornerMinimumSpeedResult(
             corner_distance_m=window.marker_distance_m,
-            lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+            lap_identity_fingerprint=_fingerprint(lap),
             min_speed=None,
             min_speed_distance=None,
             status=CornerMetricStatus.NOT_OBSERVED,
@@ -233,16 +270,22 @@ def min_speed(
     if valid.sum() < window.min_valid_speed_samples:
         return CornerMinimumSpeedResult(
             corner_distance_m=window.marker_distance_m,
-            lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+            lap_identity_fingerprint=_fingerprint(lap),
             min_speed=None,
             min_speed_distance=None,
             status=CornerMetricStatus.INCOMPLETE,
             units="km/h",
-            reason=f"only {int(valid.sum())} valid speed samples in the min-speed window (minimum required {window.min_valid_speed_samples})",
+            reason=(
+                f"only {int(valid.sum())} valid speed samples in the min-speed "
+                f"window (minimum required {window.min_valid_speed_samples})"
+            ),
             warnings=(
                 CornerMetricWarning(
                     code="insufficient_min_speed_samples",
-                    message=f"{int(valid.sum())} valid speed samples available, fewer than the required {window.min_valid_speed_samples}",
+                    message=(
+                        f"{int(valid.sum())} valid speed samples available, fewer than "
+                        f"the required {window.min_valid_speed_samples}"
+                    ),
                 ),
             ),
         )
@@ -255,7 +298,7 @@ def min_speed(
     if not np.isfinite(min_val):
         return CornerMinimumSpeedResult(
             corner_distance_m=window.marker_distance_m,
-            lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+            lap_identity_fingerprint=_fingerprint(lap),
             min_speed=None,
             min_speed_distance=None,
             status=CornerMetricStatus.INCOMPLETE,
@@ -265,7 +308,7 @@ def min_speed(
 
     return CornerMinimumSpeedResult(
         corner_distance_m=window.marker_distance_m,
-        lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+        lap_identity_fingerprint=_fingerprint(lap),
         min_speed=float(min_val),
         min_speed_distance=float(min_distance),
         status=CornerMetricStatus.AVAILABLE,
@@ -288,7 +331,7 @@ def exit_speed(
     if exit_dist > lap.distance_m[-1] + 1e-9 or exit_dist < lap.distance_m[0] - 1e-9:
         return CornerExitSpeedResult(
             corner_distance_m=window.marker_distance_m,
-            lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+            lap_identity_fingerprint=_fingerprint(lap),
             exit_distance=exit_dist,
             measurement=None,
             status=CornerMetricStatus.UNAVAILABLE,
@@ -297,12 +340,15 @@ def exit_speed(
         )
 
     speed, valid = interpolate_linear(
-        lap.distance_m, lap.channels["Speed"], np.array([exit_dist], dtype="float64"), config.max_gap_m
+        lap.distance_m,
+        lap.channels["Speed"],
+        np.array([exit_dist], dtype="float64"),
+        max_gap_for_window(config, window),
     )
     if not bool(valid[0]):
         return CornerExitSpeedResult(
             corner_distance_m=window.marker_distance_m,
-            lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+            lap_identity_fingerprint=_fingerprint(lap),
             exit_distance=exit_dist,
             measurement=None,
             status=CornerMetricStatus.UNAVAILABLE,
@@ -312,7 +358,7 @@ def exit_speed(
     if not np.isfinite(speed[0]):
         return CornerExitSpeedResult(
             corner_distance_m=window.marker_distance_m,
-            lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+            lap_identity_fingerprint=_fingerprint(lap),
             exit_distance=exit_dist,
             measurement=None,
             status=CornerMetricStatus.INCOMPLETE,
@@ -322,7 +368,7 @@ def exit_speed(
 
     return CornerExitSpeedResult(
         corner_distance_m=window.marker_distance_m,
-        lap_identity_fingerprint=(lap.identity.lap_id, lap.identity.driver_number, lap.identity.lap_number),
+        lap_identity_fingerprint=_fingerprint(lap),
         exit_distance=exit_dist,
         measurement=float(speed[0]),
         status=CornerMetricStatus.AVAILABLE,

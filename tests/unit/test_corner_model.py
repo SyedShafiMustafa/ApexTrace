@@ -40,7 +40,13 @@ def test_window_config_rejects_non_positive_min_samples() -> None:
 
 
 def test_window_offsets() -> None:
-    cfg = CornerWindowConfig(approach_m=60.0, entry_before_marker_m=20.0, min_speed_pre_marker_m=30.0, min_speed_post_marker_m=30.0, exit_after_marker_m=20.0)
+    cfg = CornerWindowConfig(
+        approach_m=60.0,
+        entry_before_marker_m=20.0,
+        min_speed_pre_marker_m=30.0,
+        min_speed_post_marker_m=30.0,
+        exit_after_marker_m=20.0,
+    )
     assert cfg.entry_distance(200.0) == 180.0
     assert cfg.exit_distance(200.0) == 220.0
     assert cfg.min_speed_window(200.0) == (170.0, 230.0)
@@ -48,7 +54,13 @@ def test_window_offsets() -> None:
 
 
 def test_window_apply_start_finish_wrap() -> None:
-    cfg = CornerWindowConfig(approach_m=60.0, entry_before_marker_m=20.0, min_speed_pre_marker_m=30.0, min_speed_post_marker_m=30.0, exit_after_marker_m=20.0)
+    cfg = CornerWindowConfig(
+        approach_m=60.0,
+        entry_before_marker_m=20.0,
+        min_speed_pre_marker_m=30.0,
+        min_speed_post_marker_m=30.0,
+        exit_after_marker_m=20.0,
+    )
     window = cfg.apply_start_finish_wrap(marker_distance_m=250.0, lap_length_m=6000.0)
     assert window.marker_distance_m == 250.0
     assert window.entry_distance == 230.0
@@ -59,7 +71,13 @@ def test_window_apply_start_finish_wrap() -> None:
 
 
 def test_apply_start_finish_wrap_wrapping_at_start_finish() -> None:
-    cfg = CornerWindowConfig(approach_m=60.0, entry_before_marker_m=20.0, min_speed_pre_marker_m=30.0, min_speed_post_marker_m=30.0, exit_after_marker_m=20.0)
+    cfg = CornerWindowConfig(
+        approach_m=60.0,
+        entry_before_marker_m=20.0,
+        min_speed_pre_marker_m=30.0,
+        min_speed_post_marker_m=30.0,
+        exit_after_marker_m=20.0,
+    )
     window = cfg.apply_start_finish_wrap(marker_distance_m=6490.0, lap_length_m=6000.0)
     assert window.entry_distance == 6470.0
     assert window.wrapping_entry_distance() == 470.0
@@ -68,8 +86,22 @@ def test_apply_start_finish_wrap_wrapping_at_start_finish() -> None:
 
 
 def test_corner_window_equality() -> None:
-    a = CornerWindow(marker_distance_m=200, entry_distance=180, exit_distance=220, min_speed_window=(170, 230), braking_search_window=(140, 200), lap_length_m=6000)
-    b = CornerWindow(marker_distance_m=200, entry_distance=180, exit_distance=220, min_speed_window=(170, 230), braking_search_window=(140, 200), lap_length_m=6000)
+    a = CornerWindow(
+        marker_distance_m=200,
+        entry_distance=180,
+        exit_distance=220,
+        min_speed_window=(170, 230),
+        braking_search_window=(140, 200),
+        lap_length_m=6000,
+    )
+    b = CornerWindow(
+        marker_distance_m=200,
+        entry_distance=180,
+        exit_distance=220,
+        min_speed_window=(170, 230),
+        braking_search_window=(140, 200),
+        lap_length_m=6000,
+    )
     assert a == b
 
 

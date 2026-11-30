@@ -399,7 +399,19 @@ def test_service_compare_corner_difference_sign_speed() -> None:
             "apextrace.analytics.alignment.build_grid",
             lambda laps, cfg: (
                 np.array([140.0, 180.0, 220.0]),
-                type("M", (), {"spacing_m": cfg.spacing_m, "start_m": 140.0, "end_m": 220.0, "point_count": 3, "max_gap_m": cfg.max_gap_m, "lap_count": 2, "algorithm": cfg.algorithm})(),
+                type(
+                    "M",
+                    (),
+                    {
+                        "spacing_m": cfg.spacing_m,
+                        "start_m": 140.0,
+                        "end_m": 220.0,
+                        "point_count": 3,
+                        "max_gap_m": cfg.max_gap_m,
+                        "lap_count": 2,
+                        "algorithm": cfg.algorithm,
+                    },
+                )(),
             ),
         )
         result = service.compare_corner(ref, tgt, CornerWindow(
@@ -443,7 +455,19 @@ def test_service_compare_corner_min_speed_passes_when_kmt() -> None:
             "apextrace.analytics.alignment.build_grid",
             lambda laps, cfg: (
                 np.array([140.0, 180.0, 220.0]),
-                type("M", (), {"spacing_m": cfg.spacing_m, "start_m": 140.0, "end_m": 220.0, "point_count": 3, "max_gap_m": cfg.max_gap_m, "lap_count": 2, "algorithm": cfg.algorithm})(),
+                type(
+                    "M",
+                    (),
+                    {
+                        "spacing_m": cfg.spacing_m,
+                        "start_m": 140.0,
+                        "end_m": 220.0,
+                        "point_count": 3,
+                        "max_gap_m": cfg.max_gap_m,
+                        "lap_count": 2,
+                        "algorithm": cfg.algorithm,
+                    },
+                )(),
             ),
         )
         result = service.compare_corner(ref, tgt, CornerWindow(
@@ -486,7 +510,19 @@ def test_service_compare_corner_target_min_speed_location_different() -> None:
             "apextrace.analytics.alignment.build_grid",
             lambda laps, cfg: (
                 np.array([140.0, 155.0, 170.0, 180.0, 185.0, 200.0]),
-                type("M", (), {"spacing_m": cfg.spacing_m, "start_m": 140.0, "end_m": 200.0, "point_count": 6, "max_gap_m": cfg.max_gap_m, "lap_count": 2, "algorithm": cfg.algorithm})(),
+                type(
+                    "M",
+                    (),
+                    {
+                        "spacing_m": cfg.spacing_m,
+                        "start_m": 140.0,
+                        "end_m": 200.0,
+                        "point_count": 6,
+                        "max_gap_m": cfg.max_gap_m,
+                        "lap_count": 2,
+                        "algorithm": cfg.algorithm,
+                    },
+                )(),
             ),
         )
         result = service.compare_corner(ref, tgt, CornerWindow(

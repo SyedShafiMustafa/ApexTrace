@@ -21,7 +21,9 @@ def _prepared(distance, elapsed, speed, *, brake=None, gear=None, **kwargs):
         driver_abbreviation=kwargs.pop("driver_abbreviation", "LEC"),
         lap_number=kwargs.pop("lap_number", 6),
         lap_time_seconds=kwargs.pop("lap_time_seconds", 80.0),
-        relative_path=kwargs.pop("relative_path", "2022/16_italian_grand_prix/q/16/lap_006.parquet"),
+        relative_path=kwargs.pop(
+            "relative_path", "2022/16_italian_grand_prix/q/16/lap_006.parquet"
+        ),
     )
     channels = {"Speed": np.asarray(speed, dtype="float64")}
     if brake is not None:
@@ -40,13 +42,26 @@ def _prepared(distance, elapsed, speed, *, brake=None, gear=None, **kwargs):
     )
 
 
-def make_window(marker_distance_m, *, approach_m=60.0, entry_before_marker_m=20.0, min_speed_pre_marker_m=30.0, min_speed_post_marker_m=30.0, exit_after_marker_m=20.0, max_gap_m=40.0, min_valid_speed_samples: int = 4):
+def make_window(
+    marker_distance_m,
+    *,
+    approach_m=60.0,
+    entry_before_marker_m=20.0,
+    min_speed_pre_marker_m=30.0,
+    min_speed_post_marker_m=30.0,
+    exit_after_marker_m=20.0,
+    max_gap_m=40.0,
+    min_valid_speed_samples: int = 4,
+):
 
     return CornerWindow(
         marker_distance_m=marker_distance_m,
         entry_distance=marker_distance_m - entry_before_marker_m,
         exit_distance=marker_distance_m + exit_after_marker_m,
-        min_speed_window=(marker_distance_m - min_speed_pre_marker_m, marker_distance_m + min_speed_post_marker_m),
+        min_speed_window=(
+            marker_distance_m - min_speed_pre_marker_m,
+            marker_distance_m + min_speed_post_marker_m,
+        ),
         braking_search_window=(marker_distance_m - approach_m, marker_distance_m),
         lap_length_m=6000.0,
         max_gap_m=max_gap_m,
@@ -65,8 +80,25 @@ def compare_simple(*, reference_speed, target_speed, **kwargs):
     elapsed = [i * 0.5 for i in range(len(distance))]
     ref = _prepared(distance, elapsed, reference_speed, **kwargs)
     tgt = _prepared(distance, elapsed, target_speed, **kwargs)
-    window = make_window(600, approach_m=60, entry_before_marker_m=20, min_speed_pre_marker_m=30, min_speed_post_marker_m=30, exit_after_marker_m=20, max_gap_m=40, min_valid_speed_samples=4)
-    return compare_corner(ref, tgt, window, 600, circuit_id=1, circuit_name="Monza", configuration=AlignmentConfig(max_gap_m=40))
+    window = make_window(
+        600,
+        approach_m=60,
+        entry_before_marker_m=20,
+        min_speed_pre_marker_m=30,
+        min_speed_post_marker_m=30,
+        exit_after_marker_m=20,
+        max_gap_m=40,
+        min_valid_speed_samples=4,
+    )
+    return compare_corner(
+        ref,
+        tgt,
+        window,
+        600,
+        circuit_id=1,
+        circuit_name="Monza",
+        configuration=AlignmentConfig(max_gap_m=40),
+    )
 
 
 def test_identical_laps_produce_zero_speed_differences() -> None:
@@ -87,12 +119,18 @@ def test_target_entry_speed_lower_than_reference() -> None:
 
 
 def test_target_min_speed_higher_than_reference() -> None:
-    result = compare_simple(reference_speed=[250, 200, 250, 250, 250], target_speed=[250, 220, 250, 250, 250])
+    result = compare_simple(
+        reference_speed=[250, 200, 250, 250, 250],
+        target_speed=[250, 220, 250, 250, 250],
+    )
     assert result.min_speed.diff == pytest.approx(20.0)
 
 
 def test_target_min_speed_lower_than_reference() -> None:
-    result = compare_simple(reference_speed=[250, 200, 250, 250, 250], target_speed=[250, 180, 250, 250, 250])
+    result = compare_simple(
+        reference_speed=[250, 200, 250, 250, 250],
+        target_speed=[250, 180, 250, 250, 250],
+    )
     assert result.min_speed.diff == pytest.approx(-20.0)
 
 
@@ -128,7 +166,15 @@ def test_braking_distance_later_target() -> None:
         driver_abbreviation="VER",
     )
     window = make_window(200, approach_m=60)
-    result = compare_corner(ref, tgt, window, 200.0, circuit_id=1, circuit_name="Monza", configuration=AlignmentConfig(max_gap_m=40))
+    result = compare_corner(
+        ref,
+        tgt,
+        window,
+        200.0,
+        circuit_id=1,
+        circuit_name="Monza",
+        configuration=AlignmentConfig(max_gap_m=40),
+    )
     assert result.braking_distance.diff == pytest.approx(10.0)
 
 
@@ -153,7 +199,15 @@ def test_braking_distance_earlier_target() -> None:
         driver_abbreviation="VER",
     )
     window = make_window(200, approach_m=60)
-    result = compare_corner(ref, tgt, window, 200.0, circuit_id=1, circuit_name="Monza", configuration=AlignmentConfig(max_gap_m=40))
+    result = compare_corner(
+        ref,
+        tgt,
+        window,
+        200.0,
+        circuit_id=1,
+        circuit_name="Monza",
+        configuration=AlignmentConfig(max_gap_m=40),
+    )
     assert result.braking_distance.diff == pytest.approx(-10.0)
 
 
@@ -178,7 +232,15 @@ def test_braking_unavailable_target() -> None:
         driver_abbreviation="VER",
     )
     window = make_window(200, approach_m=60)
-    result = compare_corner(ref, tgt, window, 200.0, circuit_id=1, circuit_name="Monza", configuration=AlignmentConfig(max_gap_m=40))
+    result = compare_corner(
+        ref,
+        tgt,
+        window,
+        200.0,
+        circuit_id=1,
+        circuit_name="Monza",
+        configuration=AlignmentConfig(max_gap_m=40),
+    )
     assert result.braking_distance.diff is None
     assert result.target_braking_status.value == "not_observed"
 
@@ -196,7 +258,15 @@ def test_braking_missing_channel() -> None:
         [150, 180],  # no brake
     )
     window = make_window(200, approach_m=60)
-    result = compare_corner(ref, tgt, window, 200.0, circuit_id=1, circuit_name="Monza", configuration=AlignmentConfig(max_gap_m=40))
+    result = compare_corner(
+        ref,
+        tgt,
+        window,
+        200.0,
+        circuit_id=1,
+        circuit_name="Monza",
+        configuration=AlignmentConfig(max_gap_m=40),
+    )
     assert result.braking_distance.diff is None
     assert result.target_braking_status.value == "unavailable"
 
@@ -222,8 +292,18 @@ def test_comparison_warns_when_braking_unavailable_on_both() -> None:
         brake=[0, 0, 0, 0, 0, 0, 0],
     )
     window = make_window(200, approach_m=60)
-    result = compare_corner(ref, tgt, window, 200.0, circuit_id=1, circuit_name="Monza", configuration=AlignmentConfig(max_gap_m=40))
-    assert any(w.code == "corner_comparison_gap" for w in result.reference_warnings) or any(w.code == "corner_comparison_gap" for w in result.target_warnings)
+    result = compare_corner(
+        ref,
+        tgt,
+        window,
+        200.0,
+        circuit_id=1,
+        circuit_name="Monza",
+        configuration=AlignmentConfig(max_gap_m=40),
+    )
+    reference_gap = any(w.code == "corner_comparison_gap" for w in result.reference_warnings)
+    target_gap = any(w.code == "corner_comparison_gap" for w in result.target_warnings)
+    assert reference_gap or target_gap
 
 
 def test_comparison_min_speed_different_locations() -> None:
@@ -237,8 +317,21 @@ def test_comparison_min_speed_different_locations() -> None:
         [0, 10, 20],
         [250, 210, 250],
     )
-    window = make_window(200, min_speed_pre_marker_m=30, min_speed_post_marker_m=30, min_valid_speed_samples=1)
-    result = compare_corner(ref, tgt, window, 200.0, circuit_id=1, circuit_name="Monza", configuration=AlignmentConfig(max_gap_m=40))
+    window = make_window(
+        200,
+        min_speed_pre_marker_m=30,
+        min_speed_post_marker_m=30,
+        min_valid_speed_samples=1,
+    )
+    result = compare_corner(
+        ref,
+        tgt,
+        window,
+        200.0,
+        circuit_id=1,
+        circuit_name="Monza",
+        configuration=AlignmentConfig(max_gap_m=40),
+    )
     assert result.min_speed_location.diff is not None
     assert result.min_speed_location.reference == pytest.approx(180.0)
     assert result.min_speed_location.target == pytest.approx(185.0)

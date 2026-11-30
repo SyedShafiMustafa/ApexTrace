@@ -180,3 +180,68 @@ def test_rewrite_replaces_file_atomically(store: TelemetryStore) -> None:
     assert store.verify(
         relative_path=relative, sha256=second.sha256, row_count=9
     ).is_ok
+
+
+def test_write_wraps_directory_creation_errors(store: TelemetryStore) -> None:
+    blocked_root = store.root.parent / "not_a_directory"
+    blocked_root.write_text("file blocks directory creation")
+    blocked_store = TelemetryStore(blocked_root)
+
+    with pytest.raises(TelemetryStorageError, match="Failed to prepare telemetry directory"):
+        blocked_store.write(synthetic_telemetry(rows=2), "lap.parquet")
+
+
+def test_verify_reports_unreadable_file(
+    store: TelemetryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stored = store.write(synthetic_telemetry(rows=5), "2024/01_test/q/16/lap_001.parquet")
+
+    def unreadable(_path: Path) -> str:
+        raise PermissionError("permission denied")
+
+    monkeypatch.setattr("apextrace.storage.telemetry_store._sha256_file", unreadable)
+    report = store.verify(
+        relative_path=stored.relative_path,
+        sha256=stored.sha256,
+        row_count=stored.row_count,
+    )
+
+    assert report.status is IntegrityStatus.UNREADABLE
+    assert "permission denied" in report.detail
+
+
+def test_verify_reports_unreadable_file_when_stat_fails(
+    store: TelemetryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class StatFailingPath:
+        def is_file(self) -> bool:
+            return True
+
+        def stat(self) -> object:
+            raise PermissionError("permission denied")
+
+    # The resolved path passes the is_file() existence check but cannot be
+    # stat()ed, which is how a permission or transient I/O failure appears.
+    monkeypatch.setattr(
+        TelemetryStore, "_resolve", lambda self, relative: StatFailingPath()
+    )
+
+    report = store.verify(
+        relative_path="2024/01_test/q/16/lap_001.parquet",
+        sha256="0" * 64,
+        row_count=5,
+    )
+
+    assert report.status is IntegrityStatus.UNREADABLE
+    assert "permission denied" in report.detail
+
+
+def test_verify_still_reports_missing_files(store: TelemetryStore) -> None:
+    report = store.verify(
+        relative_path="2024/01_test/q/16/absent.parquet",
+        sha256="0" * 64,
+        row_count=5,
+    )
+
+    assert report.status is IntegrityStatus.MISSING
+    assert "does not exist" in report.detail

@@ -19,7 +19,9 @@ import pandas as pd
 from fastf1 import get_session
 from fastf1.exceptions import DataNotLoadedError
 
+from apextrace.core.config import get_settings
 from apextrace.corner.errors import CircuitMetadataError, CornerSelectionError
+from apextrace.ingestion.fastf1_client import FastF1Client
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,10 +181,15 @@ def get_circuit_info(
     """
 
     try:
-        session = get_session(year=year, event=event, session_code=session_code)
+        # Use the configured cache and load timing data: ``get_circuit_info``
+        # needs the session's timing/telemetry data, so an unloaded session
+        # would always raise ``DataNotLoadedError`` here.
+        FastF1Client(get_settings().fastf1_cache_dir).configure_cache()
+        session = get_session(year, event, session_code)
+        session.load(laps=True, telemetry=True, weather=False, messages=False)
     except Exception as exc:  # noqa: BLE001 - convert any FastF1 failure into a uniform error
         raise CircuitMetadataError(
-            f"Failed to retrieve session {year} {event} / {session_code}: {exc}"
+            f"Failed to load session {year} {event} / {session_code}: {exc}"
         ) from exc
 
     try:

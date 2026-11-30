@@ -13,6 +13,7 @@ from apextrace.corner.circuits import (
     CircuitLayoutIdentity,
     _source_corner_identity,
     _validate_marker_distances,
+    get_circuit_info,
     load_circuit_info,
     resolve_corner,
 )
@@ -262,3 +263,42 @@ def test_circuit_corner_fields_taken_verbatim_except_distance() -> None:
     assert corner.letter == "A"
     assert corner.marker_distance_m == pytest.approx(885.4830653100571)
     assert corner.identity.source_label == "1A"
+
+
+def test_get_circuit_info_configures_cache_and_loads_session(monkeypatch) -> None:
+    events: list[str] = []
+    circuit_info = FakeCircuitInfo(
+        _corners_df(numbers=(1,), letters=("",), distances=(100.0,))
+    )
+
+    class LoadedSession:
+        def load(self, **kwargs: bool) -> None:
+            assert kwargs == {
+                "laps": True,
+                "telemetry": True,
+                "weather": False,
+                "messages": False,
+            }
+            events.append("load")
+
+        def get_circuit_info(self) -> FakeCircuitInfo:
+            assert events[-1] == "load"
+            return circuit_info
+
+    session = LoadedSession()
+    monkeypatch.setattr(
+        "apextrace.corner.circuits.FastF1Client.configure_cache",
+        lambda client: events.append("cache"),
+    )
+    monkeypatch.setattr("apextrace.corner.circuits.get_session", lambda *args: session)
+
+    source = get_circuit_info(
+        1,
+        year=2022,
+        event="Italian Grand Prix",
+        session_code="Q",
+        fastf1_version="3.9.0",
+    )
+
+    assert events == ["cache", "load"]
+    assert source.circuit_info is circuit_info
