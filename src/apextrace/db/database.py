@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, inspect
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -98,15 +98,20 @@ class Database:
         return self._session_factory
 
     def create_schema(self) -> None:
-        """Create missing tables idempotently.
+        """Bootstrap an empty database; never modify an existing schema.
 
-        ``create_all`` only creates tables that do not exist yet; it never alters
-        an existing table. Schema evolution for an existing database needs a
-        migration tool, which is documented as a future requirement (DEC-008).
+        Alembic owns every schema change once the database contains application
+        tables. If any such table already exists this method is a no-op, so the
+        ingestion bootstrap cannot silently add a table that a reviewed migration
+        did not create. An empty (or version-only) database still gets the full
+        baseline schema, which keeps first-run ingestion working.
         """
 
         from apextrace import models  # noqa: F401  (registers all mappers)
 
+        existing = set(inspect(self.engine).get_table_names())
+        if existing - {"alembic_version"}:
+            return
         Base.metadata.create_all(self.engine)
 
     @contextmanager

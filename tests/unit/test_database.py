@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -85,3 +86,28 @@ def test_schema_creation_is_idempotent(database: Database) -> None:
     assert {"seasons", "events", "sessions", "session_drivers", "laps"} <= set(tables)
     assert "telemetry_datasets" in tables
     assert "ingestion_runs" in tables
+
+
+def test_schema_creation_does_not_add_tables_to_an_existing_database(tmp_path: Path) -> None:
+    """An existing schema belongs to Alembic; the bootstrap must not add tables."""
+
+    database_path = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            "CREATE TABLE seasons ("
+            "id INTEGER PRIMARY KEY, year INTEGER NOT NULL, created_at DATETIME NOT NULL)"
+        )
+
+    database = Database(f"sqlite:///{database_path.as_posix()}")
+    try:
+        database.create_schema()
+        with database.session() as session:
+            tables = set(
+                session.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
+                .scalars()
+                .all()
+            )
+    finally:
+        database.dispose()
+
+    assert tables == {"seasons"}
